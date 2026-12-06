@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test-and-package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install package with test extras
+        run: |
+          python -m pip install --upgrade pip build
+          pip install -e ".[test]"
+
+      - name: Run unit and acceptance tests
+        run: pytest -v
+
+      - name: Build source distribution and wheel
+        run: python -m build
+
+      - name: List generated artifacts
+        run: |
+          ls -l dist/
+          echo "--- contents of the source distribution ---"
+          tar tzf dist/movie_booking_system-1.0.0.tar.gz
+          echo "--- contents of the wheel ---"
+          python -m zipfile -l dist/movie_booking_system-1.0.0-py3-none-any.whl
+
+      - name: Install wheel in a clean virtual environment
+        run: |
+          python -m venv /tmp/clean-env
+          /tmp/clean-env/bin/pip install dist/movie_booking_system-1.0.0-py3-none-any.whl
+          /tmp/clean-env/bin/pip show movie-booking-system
+          /tmp/clean-env/bin/pip list
+
+      - name: Run the installed application
+        working-directory: /tmp
+        run: |
+          source /tmp/clean-env/bin/activate
+          movie-booking --version
+          movie-booking --movie "Dune" --seats 20 --name Chidera --age 25 --tickets 2
+          echo "--- underage customer (expected exit code 1) ---"
+          if movie-booking --age 10; then echo "ERROR: booking should be rejected"; exit 1; fi
+          echo "--- more tickets than seats (expected exit code 1) ---"
+          if movie-booking --seats 3 --tickets 5; then echo "ERROR: booking should be rejected"; exit 1; fi
+          echo "Installed application behaves correctly."
+
+      - name: Upload distributions
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
